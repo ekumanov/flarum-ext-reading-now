@@ -1,0 +1,42 @@
+{
+    "name": "ekumanov/flarum-ext-reading-now",
+    "description": "Shows which users are currently reading a discussion, in real time, on top of flarum/realtime.",
+    "keywords": [
+        "flarum",
+        "extension",
+        "realtime",
+        "presence",
+        "discussion"
+    ],
+    "type": "flarum-extension",
+    "license": "MIT",
+    "require": {
+        "flarum/core": "^2.0@beta",
+        "php": "^8.3"
+    },
+    "authors": [
+        {
+            "name": "ekumanov",
+            "email": "ekumanov@users.noreply.github.com"
+        }
+    ],
+    "extra": {
+        "flarum-extension": {
+            "title": "Reading Now",
+            "category": "feature",
+            "icon": {
+                "name": "fas fa-book-open",
+                "backgroundColor": "#5C8D89",
+                "color": "#fff"
+            },
+            "optional-dependencies": [
+                "flarum-realtime"
+            ]
+        }
+    },
+    "suggest": {
+        "flarum/realtime": "Required for this extension to do anything — the live roster rides on realtime's websocket."
+    },
+    "minimum-stability": "beta",
+    "prefer-stable": true
+}

@@ -1,0 +1,56 @@
+.ReadingNow {
+  // A reserved box, held whether or not there are readers to show. The roster
+  // arrives after mount (and after the socket handshake), so without a stable
+  // height it would shift everything below it on every discussion page load.
+  min-height: 52px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--control-bg);
+}
+
+.ReadingNow-label {
+  color: var(--muted-color);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.ReadingNow-avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-height: 24px;
+}
+
+.ReadingNow-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+  line-height: 24px;
+  flex: none;
+}
+
+.ReadingNow-avatar--anonymous {
+  --avatar-bg: var(--muted-color);
+  opacity: 0.65;
+}
+
+.ReadingNow-overflow {
+  color: var(--muted-color);
+  font-size: 12px;
+  line-height: 24px;
+  padding-left: 2px;
+}
+
+// On phones the sidebar collapses into the title controls row, where a roster
+// would crowd the reply button and sit above the fold. Hidden there by design:
+// the feature is desktop-only rather than cramped-and-shifting on mobile, which
+// is also where Core Web Vitals are measured.
+@media @phone {
+  .ReadingNow {
+    display: none;
+  }
+}

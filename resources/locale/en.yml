@@ -1,0 +1,14 @@
+ekumanov-reading-now:
+  admin:
+    permission:
+      view: See who is reading a discussion
+
+    settings:
+      max-avatars: Maximum avatars shown
+      max-avatars-help: How many readers to show before collapsing the rest into a "+N" badge.
+
+  forum:
+    reading_now: "{count, plural, one {# reading now} other {# reading now}}"
+    anonymous_reader: Someone who has hidden their online status
+    and_more: "{count, plural, one {and # more reader} other {and # more readers}}"
+    you: "{name} (you)"
