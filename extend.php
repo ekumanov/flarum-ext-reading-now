@@ -38,6 +38,11 @@ return [
         ]),
 
     (new Extend\Settings())
-        ->default('ekumanov-reading-now.max-avatars', 8)
-        ->serializeToForum('ekumanov-reading-now.max-avatars', 'ekumanov-reading-now.max-avatars', 'intval'),
+        ->default('ekumanov-reading-now.max-avatars', 6)
+        // Off by default: guests are usually the largest population on a public
+        // discussion, so counting them scales the client-event fan-out with
+        // guest volume rather than member volume. See README "Scale".
+        ->default('ekumanov-reading-now.count-guests', false)
+        ->serializeToForum('ekumanov-reading-now.max-avatars', 'ekumanov-reading-now.max-avatars', 'intval')
+        ->serializeToForum('ekumanov-reading-now.count-guests', 'ekumanov-reading-now.count-guests', 'boolval'),
 ];

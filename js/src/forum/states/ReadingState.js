@@ -9,6 +9,29 @@
 const EXPIRY_MS = 75000;
 
 /**
+ * Incoming signals are bursty — a hello makes every reader answer at once — and
+ * each one would otherwise trigger a full Mithril redraw of the page. Coalesce
+ * them into at most one redraw per frame-ish window.
+ *
+ * setTimeout rather than requestAnimationFrame on purpose: rAF does not fire in
+ * a backgrounded tab, which would leave the pending flag stuck and silently
+ * suppress every later redraw.
+ */
+const REDRAW_COALESCE_MS = 50;
+
+let redrawPending = false;
+
+function scheduleRedraw() {
+  if (redrawPending) return;
+
+  redrawPending = true;
+  setTimeout(() => {
+    redrawPending = false;
+    m.redraw();
+  }, REDRAW_COALESCE_MS);
+}
+
+/**
  * Holds the set of users currently reading a discussion.
  *
  * Modelled on flarum/realtime's TypingState: the socket feeds entries in via
@@ -40,19 +63,20 @@ export default class ReadingState {
       name: anon ? null : data.name || null,
       avatarUrl: anon ? null : data.avatarUrl || null,
       anon,
+      guest: !!data.guest,
       // Once ours, always ours — a keepalive echo must not demote the self flag.
       self: !!data.self || !!(previous && previous.self),
       time: Date.now(),
     };
 
-    m.redraw();
+    scheduleRedraw();
   }
 
   remove(id) {
     if (!this.readers[id]) return;
 
     delete this.readers[id];
-    m.redraw();
+    scheduleRedraw();
   }
 
   /**
@@ -70,7 +94,7 @@ export default class ReadingState {
       this.readers[reader.id] = reader;
     });
 
-    m.redraw();
+    scheduleRedraw();
   }
 
   /**

@@ -6,9 +6,22 @@ ekumanov-reading-now:
     settings:
       max-avatars: Maximum avatars shown
       max-avatars-help: How many readers to show before collapsing the rest into a "+N" badge.
+      count-guests: Count guests
+      count-guests-help: >
+        Show how many logged-out visitors are reading, as an aggregate count — guests are never
+        named. Off by default: guests are usually the largest group on a public discussion, so
+        this adds websocket traffic roughly in proportion to guest volume. Requests from
+        automated user agents are excluded.
 
   forum:
+    group_label: Who is reading this discussion
     reading_now: "{count, plural, one {# reading now} other {# reading now}}"
     anonymous_reader: Someone who has hidden their online status
-    and_more: "{count, plural, one {and # more reader} other {and # more readers}}"
+    guests: "{count, plural, one {# guest} other {# guests}}"
     you: "{name} (you)"
+
+    # Screen-reader summary. The avatar row itself is hidden from assistive
+    # technology, so this sentence carries the whole roster.
+    sr_summary: "{count, plural, one {# person reading now: {readers}} other {# people reading now: {readers}}}"
+    sr_hidden_count: "{count, plural, one {# who hid their online status} other {# who hid their online status}}"
+    sr_nobody: Nobody is reading this discussion right now

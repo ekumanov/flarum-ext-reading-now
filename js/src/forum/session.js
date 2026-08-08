@@ -45,6 +45,18 @@ const TICK_MS = 5000;
 const HELLO_REPLY_JITTER_MS = 1500;
 
 /**
+ * Guests answer hellos over a wider window than members, and never more often
+ * than {@link GUEST_REPLY_MIN_GAP_MS}. Both exist because guests are usually the
+ * largest population on a public discussion: the wider jitter spreads the reply
+ * burst, and the minimum gap caps what a stream of arrivals can cost. A guest
+ * therefore transmits at most about once every 15s no matter how many people
+ * turn up, while a newcomer still sees the guest count within a few seconds
+ * rather than waiting a full keepalive interval.
+ */
+const GUEST_HELLO_REPLY_JITTER_MS = 4000;
+const GUEST_REPLY_MIN_GAP_MS = 15000;
+
+/**
  * Stable for the lifetime of the tab. Used instead of the real user id when the
  * user has opted out of disclosing their online status, so that an anonymous
  * reader is counted but never identified — sending the real id would defeat the
@@ -69,16 +81,68 @@ function channelName(discussionId) {
 }
 
 /**
- * Whether this client should take part at all.
- *
- * Logged-in users only. Guests can technically pass the channel's auth (the
- * private branch of realtime's AuthController has no guest check), but they are
- * deliberately excluded: JS-executing crawlers would otherwise appear as
- * readers, and every guest on every discussion page would add a websocket plus
- * an auth round-trip. See README "Privacy model".
+ * Whether the websocket is usable at all.
  */
-function canParticipate() {
-  return !!(app.session && app.session.user) && !!app.websocket && !app.forum.attribute('websocket.disallow_connection');
+function websocketAvailable() {
+  return !!app.websocket && !app.forum.attribute('websocket.disallow_connection');
+}
+
+/**
+ * Substrings that mark a user agent as automated. Kept deliberately in sync with
+ * the server-side gate in ekumanov/flarum-ext-forum-widgets
+ * (GuestHeartbeatController::BOT_UA_NEEDLES), which exists because JS-executing
+ * crawlers — YandexRenderResourcesBot and friends — otherwise inflate guest
+ * counts.
+ *
+ * This check is weaker than that one: it only sees navigator.userAgent, not the
+ * request's IP. It is a noise filter, not a security control.
+ */
+const BOT_UA_NEEDLES = [
+  'bot',
+  'crawl',
+  'spider',
+  'slurp',
+  'headless',
+  'python',
+  'curl',
+  'wget',
+  'okhttp',
+  'go-http',
+  'libwww',
+  'lighthouse',
+];
+
+function looksAutomated() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+
+  return BOT_UA_NEEDLES.some((needle) => ua.indexOf(needle) !== -1);
+}
+
+function guestCountingEnabled() {
+  return !!app.forum.attribute('ekumanov-reading-now.count-guests');
+}
+
+function actorIsGuest() {
+  return !(app.session && app.session.user);
+}
+
+/**
+ * Whether we broadcast our own presence.
+ *
+ * Members always transmit, independent of whether they may *see* the roster — a
+ * member without the view permission is still present, and the people who can
+ * see the roster should see them.
+ *
+ * Guests transmit only when the admin has turned guest counting on, and never
+ * when the user agent looks automated. They appear as an aggregate count, never
+ * as an identity.
+ */
+function canTransmit() {
+  if (!websocketAvailable()) return false;
+
+  if (actorIsGuest()) return guestCountingEnabled() && !looksAutomated();
+
+  return true;
 }
 
 /**
@@ -92,12 +156,14 @@ function canParticipate() {
 function selfIdentity() {
   const user = app.session.user;
 
-  if (!user) return null;
+  // Guests are counted, never identified — there is nothing to identify them by
+  // and nothing we would want to put on the wire if there were.
+  if (!user) return { id: getAnonToken(), name: null, avatarUrl: null, anon: true, guest: true };
 
   const preferences = user.preferences && user.preferences();
 
   if (preferences && preferences.discloseOnline === false) {
-    return { id: getAnonToken(), name: null, avatarUrl: null, anon: true };
+    return { id: getAnonToken(), name: null, avatarUrl: null, anon: true, guest: false };
   }
 
   return {
@@ -105,6 +171,7 @@ function selfIdentity() {
     name: user.displayName(),
     avatarUrl: user.avatarUrl() || null,
     anon: false,
+    guest: false,
   };
 }
 
@@ -128,8 +195,15 @@ function realtimeState() {
 }
 
 class ReadingSession {
-  constructor(discussionId) {
+  /**
+   * @param discussionId
+   * @param observe  Whether this client may see the roster. Guests with the view
+   *                 permission observe without ever transmitting.
+   */
+  constructor(discussionId, observe) {
     this.discussionId = discussionId;
+    this.observe = observe;
+    this.transmits = canTransmit();
     this.state = new ReadingState();
 
     this.channel = null;
@@ -139,13 +213,17 @@ class ReadingSession {
     this.tickTimer = null;
     this.replyTimer = null;
     this.lastTransmit = 0;
+    this.paused = false;
 
     this.disposeReconnect = null;
     this.onPageHide = null;
+    this.onVisibility = null;
   }
 
   start() {
-    if (!canParticipate()) return;
+    // Nothing to do for someone who neither appears in the roster nor may see
+    // it — skip the subscription and its auth round-trip entirely.
+    if (!websocketAvailable() || (!this.transmits && !this.observe)) return;
 
     // We never receive our own events back, so we are our own first entry.
     this.transmitLocally();
@@ -165,6 +243,28 @@ class ReadingSession {
     // departure.
     this.onPageHide = () => this.sendBye();
     window.addEventListener('pagehide', this.onPageHide);
+
+    // A backgrounded tab is not someone reading. We stop transmitting rather
+    // than sending a bye, so a quick tab switch doesn't churn the channel with
+    // leave/rejoin traffic — the reader simply decays out of everyone's roster
+    // when the TTL elapses, and re-announces on return.
+    this.onVisibility = () => this.visibilityChanged();
+    document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  visibilityChanged() {
+    if (document.hidden) {
+      this.paused = true;
+      return;
+    }
+
+    this.paused = false;
+
+    // Our roster may have gone stale while we were away, and others may have
+    // dropped us. Rebuild from scratch.
+    this.state.reset();
+    this.announce();
+    this.transmit();
   }
 
   bindChannel() {
@@ -207,9 +307,12 @@ class ReadingSession {
    * Ask everyone already here to identify themselves. This is what replaces the
    * member list a Pusher presence channel would have handed us on subscribe —
    * see the design doc for why presence channels are not available to us.
+   *
+   * Only asked by clients that can see the roster; there is no point making
+   * everyone transmit for someone who will not render the answer.
    */
   announce() {
-    this.trigger(EVENT_HELLO, {});
+    if (this.observe) this.trigger(EVENT_HELLO, {});
   }
 
   /**
@@ -220,16 +323,34 @@ class ReadingSession {
    * whole channel rather than to the newcomer alone. So a burst of joins costs
    * one transmission per existing reader, not one per join.
    */
+  /**
+   * Reply to a newcomer's hello.
+   *
+   * Replies are coalesced: if one is already pending, that single transmission
+   * serves every hello received in the window, because it is broadcast to the
+   * whole channel rather than to the newcomer alone. So a burst of joins costs
+   * one transmission per existing reader, not one per join.
+   *
+   * Guests are additionally rate-limited (see GUEST_REPLY_MIN_GAP_MS), because
+   * they are usually the largest population here and a steady stream of
+   * arrivals would otherwise let each of them transmit on every one.
+   */
   onHello() {
-    if (this.replyTimer) return;
+    if (this.replyTimer || !this.transmits || this.paused) return;
+
+    const guest = actorIsGuest();
+
+    if (guest && Date.now() - this.lastTransmit < GUEST_REPLY_MIN_GAP_MS) return;
 
     this.replyTimer = setTimeout(() => {
       this.replyTimer = null;
       this.transmit();
-    }, Math.random() * HELLO_REPLY_JITTER_MS);
+    }, Math.random() * (guest ? GUEST_HELLO_REPLY_JITTER_MS : HELLO_REPLY_JITTER_MS));
   }
 
   transmitLocally() {
+    if (!this.transmits) return null;
+
     const identity = selfIdentity();
 
     if (!identity) return null;
@@ -242,13 +363,15 @@ class ReadingSession {
   transmit() {
     const identity = this.transmitLocally();
 
-    if (!identity) return;
+    if (!identity || this.paused) return;
 
     this.lastTransmit = Date.now();
     this.trigger(EVENT_READING, identity);
   }
 
   sendBye() {
+    if (!this.transmits) return;
+
     const identity = selfIdentity();
 
     if (identity) this.trigger(EVENT_BYE, { id: identity.id });
@@ -280,7 +403,7 @@ class ReadingSession {
   tick() {
     this.reacquire();
 
-    if (Date.now() - this.lastTransmit >= KEEPALIVE_MS) this.transmit();
+    if (!this.paused && Date.now() - this.lastTransmit >= KEEPALIVE_MS) this.transmit();
   }
 
   stop() {
@@ -290,6 +413,7 @@ class ReadingSession {
     if (this.replyTimer) clearTimeout(this.replyTimer);
     if (this.disposeReconnect) this.disposeReconnect();
     if (this.onPageHide) window.removeEventListener('pagehide', this.onPageHide);
+    if (this.onVisibility) document.removeEventListener('visibilitychange', this.onVisibility);
 
     this.unbindChannel();
     this.state.dispose();
@@ -303,12 +427,12 @@ let current = null;
  * view should read. Switching discussions tears the previous session down first
  * so we always announce departure from the one we are leaving.
  */
-export function startSession(discussionId) {
+export function startSession(discussionId, observe) {
   if (current && current.discussionId === discussionId) return current.state;
 
   stopSession();
 
-  current = new ReadingSession(discussionId);
+  current = new ReadingSession(discussionId, observe);
   current.start();
 
   return current.state;

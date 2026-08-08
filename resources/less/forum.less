@@ -19,10 +19,25 @@
 
 .ReadingNow-avatars {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
-  min-height: 24px;
+  gap: 4px;
+  height: 24px;
+}
+
+// The avatars themselves. Deliberately a single non-wrapping row: if this
+// wrapped, a sidebar narrower than `max-avatars` x 28px would push the box to
+// two rows and undo the reserved height above — i.e. a layout shift the moment
+// a second reader arrives. Overflowing avatars are clipped here; the "+N" badge
+// is a sibling (below) so it survives the clipping and the count stays honest.
+.ReadingNow-strip {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  // Room for the ring on the first avatar, which would otherwise be clipped by
+  // the overflow above.
+  padding-left: 2px;
 }
 
 .ReadingNow-avatar {
@@ -31,6 +46,18 @@
   font-size: 11px;
   line-height: 24px;
   flex: none;
+
+  // Overlapping stack. Flarum's discussion sidebar is ~180px, and laying eight
+  // 24px avatars side by side needs 220px — they were being silently clipped
+  // while the "+N" badge still counted from `max-avatars`, so the roster
+  // understated how many readers were hidden. Overlapping fits the default
+  // eight in ~136px, and is the conventional way to show a stack of people.
+  & + & {
+    margin-left: -8px;
+  }
+
+  // Separates the overlapping circles from each other.
+  box-shadow: 0 0 0 2px var(--body-bg);
 }
 
 .ReadingNow-avatar--anonymous {
@@ -42,7 +69,26 @@
   color: var(--muted-color);
   font-size: 12px;
   line-height: 24px;
-  padding-left: 2px;
+  flex: none;
+  white-space: nowrap;
+}
+
+// Guests are an aggregate, not identities — one chip, never a row of avatars.
+.ReadingNow-guests {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  white-space: nowrap;
+  color: var(--muted-color);
+  font-size: 12px;
+  line-height: 24px;
+  padding-left: 4px;
+
+  i {
+    font-size: 10px;
+    opacity: 0.8;
+  }
 }
 
 // On phones the sidebar collapses into the title controls row, where a roster
